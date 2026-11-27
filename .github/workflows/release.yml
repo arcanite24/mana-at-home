@@ -96,7 +96,12 @@ jobs:
           python3 playmat/ops/swarm/export-suites.py --repo playmat --out dist/wasm-suites
           tar -czf dist/mana-suites.tar.gz -C dist/wasm-suites suites
           rm -rf dist/wasm-suites
-          (cd dist && sha256sum playmat_worker_wasm.wasm mana-suites.tar.gz > wasm.sha256)
+          mkdir -p dist/repo-stage/Mage.Server
+          cp -r playmat/archbench dist/repo-stage/archbench
+          cp -r playmat/Mage.Server/career-src dist/repo-stage/Mage.Server/career-src
+          tar -czf dist/mana-repo-suites.tar.gz -C dist/repo-stage .
+          rm -rf dist/repo-stage
+          (cd dist && sha256sum playmat_worker_wasm.wasm mana-suites.tar.gz mana-repo-suites.tar.gz > wasm.sha256)
       - uses: actions/upload-artifact@v4
         with:
           name: mana-wasm

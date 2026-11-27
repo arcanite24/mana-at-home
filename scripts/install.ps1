@@ -29,10 +29,24 @@ try {
     New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
     $Dest = Join-Path $InstallDir "playmat-worker.exe"
     Move-Item -Force (Join-Path $Tmp $Asset) $Dest
-    Write-Host "Installed verified playmat-worker.exe to $Dest"
+
+    $RepoDir = if ($env:MANA_REPO_DIR) { $env:MANA_REPO_DIR } else { Join-Path $InstallDir "repo" }
+    Write-Host "Downloading pinned card suites (mana-repo-suites.tar.gz)..."
+    $SuitesTgz = Join-Path $Tmp "mana-repo-suites.tar.gz"
+    Invoke-WebRequest -Uri "$Base/mana-repo-suites.tar.gz" -OutFile $SuitesTgz
+    $SuiteLine = $Sums | Where-Object { $_ -match "\s+\*?mana-repo-suites\.tar\.gz$" } | Select-Object -First 1
+    if ($SuiteLine) {
+        $ExpSuite = ($SuiteLine -split "\s+")[0].ToLower()
+        $ActSuite = (Get-FileHash -Algorithm SHA256 $SuitesTgz).Hash.ToLower()
+        if ($ActSuite -ne $ExpSuite) { throw "Suite archive SHA-256 mismatch" }
+    }
+    New-Item -ItemType Directory -Force -Path $RepoDir | Out-Null
+    tar -xzf $SuitesTgz -C $RepoDir
+
+    Write-Host "Installed verified playmat-worker.exe to $Dest (suites in $RepoDir)"
     Write-Host ""
     Write-Host "Next step: install as a logon background service with local UI (http://127.0.0.1:17195):"
-    Write-Host "  `"$Dest`" install-service --coordinator https://mana.deimos.studio --name $env:COMPUTERNAME --token-file `"$env:USERPROFILE\.config\mana\worker.token`" --when idle --ui --auto-update"
+    Write-Host "  `"$Dest`" install-service --coordinator https://mana.deimos.studio --name $env:COMPUTERNAME --token-file `"$env:USERPROFILE\.config\mana\worker.token`" --repo `"$RepoDir`" --when idle --ui --auto-update"
 } finally {
     Remove-Item -Recurse -Force $Tmp -ErrorAction SilentlyContinue
 }

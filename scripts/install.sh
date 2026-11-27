@@ -43,7 +43,26 @@ chmod +x "${tmp}/${asset}"
 
 mkdir -p "$INSTALL_DIR"
 mv "${tmp}/${asset}" "${INSTALL_DIR}/playmat-worker"
-echo "Installed verified playmat-worker to ${INSTALL_DIR}/playmat-worker"
+
+REPO_DIR="${MANA_REPO_DIR:-$HOME/.local/share/mana-repo}"
+echo "Downloading pinned card suites (mana-repo-suites.tar.gz)..."
+curl -fsSL "${base}/mana-repo-suites.tar.gz" -o "${tmp}/mana-repo-suites.tar.gz"
+expected_suites=$(awk '$2=="mana-repo-suites.tar.gz" || $2=="*mana-repo-suites.tar.gz" {print $1}' "${tmp}/SHA256SUMS.txt")
+if [ -n "$expected_suites" ]; then
+  if command -v sha256sum >/dev/null 2>&1; then
+    actual_suites=$(sha256sum "${tmp}/mana-repo-suites.tar.gz" | awk '{print $1}')
+  else
+    actual_suites=$(shasum -a 256 "${tmp}/mana-repo-suites.tar.gz" | awk '{print $1}')
+  fi
+  if [ "$actual_suites" != "$expected_suites" ]; then
+    echo "Suite archive SHA-256 mismatch" >&2
+    exit 1
+  fi
+fi
+mkdir -p "$REPO_DIR"
+tar -xzf "${tmp}/mana-repo-suites.tar.gz" -C "$REPO_DIR"
+
+echo "Installed verified playmat-worker to ${INSTALL_DIR}/playmat-worker (suites in ${REPO_DIR})"
 echo ""
 echo "Next step: install as a background service with local UI (http://127.0.0.1:17195):"
-echo "  ${INSTALL_DIR}/playmat-worker install-service --coordinator https://mana.deimos.studio --name $(hostname -s) --token-file ~/.config/mana/worker.token --when idle --ui --auto-update"
+echo "  ${INSTALL_DIR}/playmat-worker install-service --coordinator https://mana.deimos.studio --name $(hostname -s) --token-file ~/.config/mana/worker.token --repo ${REPO_DIR} --when idle --ui --auto-update"
