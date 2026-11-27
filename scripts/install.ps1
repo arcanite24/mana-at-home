@@ -1,4 +1,5 @@
 $ErrorActionPreference = "Stop"
+$ProgressPreference = "SilentlyContinue"
 
 $Repo = if ($env:MANA_UPDATE_REPO) { $env:MANA_UPDATE_REPO } else { "arcanite24/mana-at-home" }
 $InstallDir = if ($env:MANA_INSTALL_DIR) { $env:MANA_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA "ManaAtHome" }

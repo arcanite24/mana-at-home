@@ -49,6 +49,7 @@ jobs:
             runner: windows-2022
             bin: playmat-worker.exe
             ext: ".exe"
+            rustflags: "-C target-feature=+crt-static"
     steps:
       - uses: actions/checkout@v5
         with:
@@ -61,6 +62,7 @@ jobs:
         env:
           PLAYMAT_BUILD: ${{ github.sha }}
           MANA_RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+          RUSTFLAGS: ${{ matrix.rustflags }}
         run: |
           PLAYMAT_SHA=$(git -C playmat rev-parse HEAD)
           export PLAYMAT_BUILD="$PLAYMAT_SHA"
