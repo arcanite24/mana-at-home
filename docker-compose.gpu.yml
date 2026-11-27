@@ -1,0 +1,24 @@
+services:
+  mana-worker-gpu:
+    image: ghcr.io/arcanite24/mana-worker-gpu:latest
+    container_name: mana-worker-gpu
+    restart: unless-stopped
+    environment:
+      MANA_COORDINATOR: "${MANA_COORDINATOR:-https://mana.deimos.studio}"
+      MANA_NAME: "${MANA_NAME:-gpu-worker}"
+      MANA_TOKEN: "${MANA_TOKEN:?Set MANA_TOKEN in .env}"
+      MANA_JOBS: "${MANA_JOBS:-8}"
+      MANA_WHEN: "${MANA_WHEN:-always}"
+      MANA_GPU: "${MANA_GPU:-auto}"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    volumes:
+      - mana-gpu-work:/work
+
+volumes:
+  mana-gpu-work:

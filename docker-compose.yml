@@ -1,0 +1,17 @@
+services:
+  mana-worker:
+    image: ghcr.io/arcanite24/mana-worker:latest
+    container_name: mana-worker
+    restart: unless-stopped
+    cpus: "${MANA_JOBS:-4}"
+    environment:
+      MANA_COORDINATOR: "${MANA_COORDINATOR:-https://mana.deimos.studio}"
+      MANA_NAME: "${MANA_NAME:-docker-worker}"
+      MANA_TOKEN: "${MANA_TOKEN:?Set MANA_TOKEN in .env}"
+      MANA_JOBS: "${MANA_JOBS:-4}"
+      MANA_WHEN: "${MANA_WHEN:-always}"
+    volumes:
+      - mana-work:/work
+
+volumes:
+  mana-work:

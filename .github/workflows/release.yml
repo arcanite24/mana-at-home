@@ -1,0 +1,185 @@
+name: Release Mana@Home Clients
+
+# Builds Ed25519-signed volunteer clients from arcanite24/playmat and publishes them to
+# arcanite24/mana-at-home/releases (keeping volunteer client releases separate from Playmat):
+# - Native strict CLI / desktop UI binaries: linux-amd64, linux-arm64, macos-arm64, windows-amd64
+# - Browser WASM strict worker (playmat_worker_wasm.wasm) + exported card suites
+# - Android arm64 APK (ManaWorkerService bundling strict aarch64-linux-android binary)
+# - SHA256SUMS.txt + Ed25519 signature SHA256SUMS.txt.sig
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      playmat_ref:
+        description: "Branch, tag, or SHA of arcanite24/playmat to build from"
+        required: false
+        default: "master"
+      release_tag:
+        description: "Release tag to publish (when triggered manually, e.g. v0.1.0)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  native:
+    name: playmat-worker (${{ matrix.target_name }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target_name: linux-amd64
+            runner: ubuntu-24.04
+            bin: playmat-worker
+            ext: ""
+          - target_name: linux-arm64
+            runner: ubuntu-24.04-arm
+            bin: playmat-worker
+            ext: ""
+          - target_name: macos-arm64
+            runner: macos-15
+            bin: playmat-worker
+            ext: ""
+          - target_name: windows-amd64
+            runner: windows-2022
+            bin: playmat-worker.exe
+            ext: ".exe"
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: arcanite24/playmat
+          ref: ${{ inputs.playmat_ref || 'master' }}
+          path: playmat
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build strict playmat-worker
+        shell: bash
+        env:
+          PLAYMAT_BUILD: ${{ github.sha }}
+          MANA_RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+        run: |
+          PLAYMAT_SHA=$(git -C playmat rev-parse HEAD)
+          export PLAYMAT_BUILD="$PLAYMAT_SHA"
+          cargo build --manifest-path playmat/rust/Cargo.toml --release --locked -p playmat-worker --features strict
+          mkdir -p dist
+          cp "playmat/rust/target/release/${{ matrix.bin }}" "dist/playmat-worker-${{ matrix.target_name }}${{ matrix.ext }}"
+          (cd dist && sha256sum "playmat-worker-${{ matrix.target_name }}${{ matrix.ext }}" > "playmat-worker-${{ matrix.target_name }}.sha256")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mana-native-${{ matrix.target_name }}
+          path: dist/*
+
+  wasm:
+    name: Browser WASM worker + suites
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: arcanite24/playmat
+          ref: ${{ inputs.playmat_ref || 'master' }}
+          path: playmat
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Build strict playmat-worker-wasm and export suites
+        run: |
+          cargo build --manifest-path playmat/rust/Cargo.toml --release --locked --target wasm32-unknown-unknown -p playmat-worker-wasm --features strict
+          mkdir -p dist
+          cp playmat/rust/target/wasm32-unknown-unknown/release/playmat_worker_wasm.wasm dist/playmat_worker_wasm.wasm
+          python3 playmat/ops/swarm/export-suites.py --repo playmat --out dist/wasm-suites
+          tar -czf dist/mana-suites.tar.gz -C dist/wasm-suites suites
+          rm -rf dist/wasm-suites
+          (cd dist && sha256sum playmat_worker_wasm.wasm mana-suites.tar.gz > wasm.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mana-wasm
+          path: dist/*
+
+  android:
+    name: Android APK (arm64-v8a strict)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          repository: arcanite24/playmat
+          ref: ${{ inputs.playmat_ref || 'master' }}
+          path: playmat
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - name: Build aarch64-linux-android strict worker and assemble APK
+        env:
+          MANA_RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+        run: |
+          NDK_HOME=$(ls -d "${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"/ndk/* | sort -V | tail -n 1)
+          echo "Using NDK: $NDK_HOME"
+          TOOLCHAIN="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TOOLCHAIN/aarch64-linux-android26-clang"
+          export CC_aarch64_linux_android="$TOOLCHAIN/aarch64-linux-android26-clang"
+          export AR_aarch64_linux_android="$TOOLCHAIN/llvm-ar"
+          export PLAYMAT_BUILD=$(git -C playmat rev-parse HEAD)
+
+          cargo build --manifest-path playmat/rust/Cargo.toml --release --locked --target aarch64-linux-android -p playmat-worker --features strict
+          mkdir -p android/app/src/main/jniLibs/arm64-v8a android/app/src/main/assets/repo/Mage.Server
+          cp playmat/rust/target/aarch64-linux-android/release/playmat-worker android/app/src/main/jniLibs/arm64-v8a/libplaymat_worker.so
+          cp -r playmat/archbench android/app/src/main/assets/repo/archbench
+          cp -r playmat/Mage.Server/career-src android/app/src/main/assets/repo/Mage.Server/career-src
+
+          # Install Gradle 8.10.2 to assemble the APK cleanly without committing a binary wrapper jar
+          curl -fsSL https://services.gradle.org/distributions/gradle-8.10.2-bin.zip -o /tmp/gradle.zip
+          unzip -q /tmp/gradle.zip -d /tmp
+          /tmp/gradle-8.10.2/bin/gradle -p android assembleDebug
+
+          mkdir -p dist
+          cp android/app/build/outputs/apk/debug/app-debug.apk dist/mana-at-home-android-arm64.apk
+          (cd dist && sha256sum mana-at-home-android-arm64.apk > android.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mana-android
+          path: dist/*
+
+  release:
+    name: Sign checksums and publish release
+    needs: [native, wasm, android]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: mana-*
+          merge-multiple: true
+          path: release-files
+      - name: Assemble SHA256SUMS.txt and sign with Ed25519
+        env:
+          MANA_RELEASE_SIGNING_KEY: ${{ secrets.MANA_RELEASE_SIGNING_KEY }}
+        run: |
+          cd release-files
+          cat *.sha256 | sort > SHA256SUMS.txt
+          rm -f *.sha256
+          cat SHA256SUMS.txt
+          chmod +x playmat-worker-linux-amd64
+          ./playmat-worker-linux-amd64 sign-sums --sums SHA256SUMS.txt --out SHA256SUMS.txt.sig
+          ./playmat-worker-linux-amd64 verify-sig --sums SHA256SUMS.txt --sig SHA256SUMS.txt.sig
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mana-at-home-release
+          path: release-files/*
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.release_tag || github.ref_name }}
+        run: |
+          gh release create "$TAG" release-files/* \
+            --title "Mana@Home ${TAG}" \
+            --notes "Ed25519-signed strict-1 volunteer clients (Linux, macOS, Windows, Browser WASM, and Android arm64 APK)."
