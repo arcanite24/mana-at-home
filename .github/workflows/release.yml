@@ -181,5 +181,6 @@ jobs:
           TAG: ${{ inputs.release_tag || github.ref_name }}
         run: |
           gh release create "$TAG" release-files/* \
+            --repo "${{ github.repository }}" \
             --title "Mana@Home ${TAG}" \
             --notes "Ed25519-signed strict-1 volunteer clients (Linux, macOS, Windows, Browser WASM, and Android arm64 APK)."
