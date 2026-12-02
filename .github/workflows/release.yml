@@ -57,6 +57,7 @@ jobs:
           ref: ${{ inputs.playmat_ref || 'master' }}
           path: playmat
       - uses: dtolnay/rust-toolchain@stable
+        if: runner.os != 'Linux'
       - name: Build strict playmat-worker
         shell: bash
         env:
@@ -66,7 +67,19 @@ jobs:
         run: |
           PLAYMAT_SHA=$(git -C playmat rev-parse HEAD)
           export PLAYMAT_BUILD="$PLAYMAT_SHA"
-          cargo build --manifest-path playmat/rust/Cargo.toml --release --locked -p playmat-worker --features strict
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            # Build inside Debian Bullseye (glibc 2.31) so released Linux binaries run inside Bookworm/Ubuntu 22.04 CUDA Docker containers and older distros
+            docker run --rm \
+              --user "$(id -u):$(id -g)" \
+              -v "$PWD:/work" -w /work \
+              -e CARGO_HOME=/tmp/cargo \
+              -e PLAYMAT_BUILD="$PLAYMAT_SHA" \
+              -e MANA_RELEASE_TAG="$MANA_RELEASE_TAG" \
+              rust:1.94-slim-bullseye \
+              cargo build --manifest-path playmat/rust/Cargo.toml --release --locked -p playmat-worker --features strict
+          else
+            cargo build --manifest-path playmat/rust/Cargo.toml --release --locked -p playmat-worker --features strict
+          fi
           mkdir -p dist
           cp "playmat/rust/target/release/${{ matrix.bin }}" "dist/playmat-worker-${{ matrix.target_name }}${{ matrix.ext }}"
           (cd dist && sha256sum "playmat-worker-${{ matrix.target_name }}${{ matrix.ext }}" > "playmat-worker-${{ matrix.target_name }}.sha256")
@@ -96,9 +109,10 @@ jobs:
           python3 playmat/ops/swarm/export-suites.py --repo playmat --out dist/wasm-suites
           tar -czf dist/mana-suites.tar.gz -C dist/wasm-suites suites
           rm -rf dist/wasm-suites
-          mkdir -p dist/repo-stage/Mage.Server
+          mkdir -p dist/repo-stage/Mage.Server dist/repo-stage/rust/rl
           cp -r playmat/archbench dist/repo-stage/archbench
           cp -r playmat/Mage.Server/career-src dist/repo-stage/Mage.Server/career-src
+          cp playmat/rust/rl/infer_server.py playmat/rust/rl/model.py playmat/rust/rl/cardtext.py playmat/rust/rl/train.py playmat/rust/rl/data.py dist/repo-stage/rust/rl/
           tar -czf dist/mana-repo-suites.tar.gz -C dist/repo-stage .
           rm -rf dist/repo-stage
           (cd dist && sha256sum playmat_worker_wasm.wasm mana-suites.tar.gz mana-repo-suites.tar.gz > wasm.sha256)
