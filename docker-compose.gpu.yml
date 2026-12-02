@@ -10,6 +10,7 @@ services:
       MANA_JOBS: "${MANA_JOBS:-8}"
       MANA_WHEN: "${MANA_WHEN:-always}"
       MANA_GPU: "${MANA_GPU:-auto}"
+      MANA_AUTO_UPDATE: "${MANA_AUTO_UPDATE:-1}"
     deploy:
       resources:
         reservations:

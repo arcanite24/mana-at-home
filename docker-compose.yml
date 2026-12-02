@@ -10,6 +10,7 @@ services:
       MANA_TOKEN: "${MANA_TOKEN:?Set MANA_TOKEN in .env}"
       MANA_JOBS: "${MANA_JOBS:-4}"
       MANA_WHEN: "${MANA_WHEN:-always}"
+      MANA_AUTO_UPDATE: "${MANA_AUTO_UPDATE:-1}"
     volumes:
       - mana-work:/work
 

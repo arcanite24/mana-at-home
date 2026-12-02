@@ -45,6 +45,8 @@ docker compose up -d
 docker compose -f docker-compose.gpu.yml up -d
 ```
 
+Both Docker images enable verified in-place auto-updates (`MANA_AUTO_UPDATE=1`) by default: every 2 hours the worker checks signed releases on `arcanite24/mana-at-home`, verifies the Ed25519 signature and SHA-256 checksums, updates the binary, pinned card suites, and GPU inference scripts inside the mounted `/work` volume, and re-execs in-place without needing `docker pull`. Containers created before `v0.1.10` need one pull to pick up the writable `/work` entrypoint; set `MANA_AUTO_UPDATE=0` in `.env` to opt out.
+
 ### 4. Run in Browser (WASM) or on Android
 
 - **Browser**: Open https://playmat.deimos.studio/swarm/contribute and click **Start browser worker** to run the `strict-1` WebAssembly worker in a background Web Worker.
